@@ -58,7 +58,7 @@ def test_read_vti(vti_path):
 def test_read_vts(vts_path):
     ds = xr.open_dataset(vts_path, engine="pyvista")
     truth = pv.StructuredGrid(vts_path)
-    assert np.allclose(ds["Elevation"].values.ravel(), truth["Elevation"].ravel())
+    assert np.allclose(ds["Elevation"].values.ravel(order="F"), truth["Elevation"].ravel())
     assert np.allclose(ds["x"].values, truth.x)
     assert np.allclose(ds["y"].values, truth.y)
     assert np.allclose(ds["z"].values, truth.z)
@@ -100,8 +100,8 @@ def test_convert_vti(vti_path):
 def test_convert_vts(vts_path):
     truth = pv.StructuredGrid(vts_path)
     ds = pyvista_to_xarray(truth)
-    assert np.array_equal(ds["Elevation"].values.ravel(), truth["Elevation"].ravel())
-    assert np.may_share_memory(ds["Elevation"].values.ravel(), truth["Elevation"].ravel())
+    assert np.array_equal(ds["Elevation"].values.ravel(order="F"), truth["Elevation"].ravel())
+    assert np.shares_memory(ds["Elevation"].values.ravel(order="F"), truth["Elevation"])
     mesh = ds["Elevation"].pyvista.mesh(x="x", y="y", z="z")
     assert np.array_equal(mesh.x, truth.x)
     assert np.array_equal(mesh.y, truth.y)
@@ -142,3 +142,19 @@ def test_structured_grid_to_dataset_warning(vts_path):
     truth = pv.StructuredGrid(vts_path)
     with pytest.warns(DataCopyWarning):
         pyvista_to_xarray(truth)
+
+
+def test_structured_grid_scalar_follows_vtk_points():
+    i, j, k = np.indices((3, 2, 2), dtype=float)
+    grid = pv.StructuredGrid(i + 0.25 * j, j + 0.1 * k, k)
+    grid.point_data["point_id"] = np.arange(grid.n_points)
+
+    with pytest.warns(DataCopyWarning):
+        da = pyvista_to_xarray(grid)["point_id"]
+
+    assert da.dims == ("xi", "yi", "zi")
+    for point_id, (k, j, i) in enumerate(np.ndindex(grid.dimensions[::-1])):
+        ijk = (i, j, k)
+        assert da.values[ijk] == point_id
+        assert tuple(da[c].values[ijk] for c in "xyz") == grid.GetPoint(point_id)
+    assert np.shares_memory(da.values, grid.point_data["point_id"])
