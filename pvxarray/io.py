@@ -107,7 +107,8 @@ def structured_grid_to_dataset(mesh: pv.StructuredGrid) -> xr.Dataset:
     )
     return xr.Dataset(
         {
-            name: (["xi", "yi", "zi"], arr.ravel().reshape(mesh.dimensions))
+            # VTK point IDs increase along the first logical grid axis first.
+            name: (["xi", "yi", "zi"], arr.reshape(mesh.dimensions, order="F"))
             for name, arr in mesh.point_data.items()
         },
         coords={
